@@ -59,6 +59,7 @@ Added by the PostHog wizard on 2026-11-04. Review and open items: `docs/posthog-
 - Applied so far: `20261103000000_init`, `20261104000000_product_profiles`, `20261104010000_featured_products`, `20261105000000_builder_matching`, `20261105010000_profile_photos`, `20261106000000_chat`, `20261107000000_github_profiles`, `20261107010000_featured_repos`, `20261109000000_connect_codes`, `20261118000000_claim_links`, `20261118000000_one_chat_per_pair`, `20261120000000_push_subscriptions`.
 
 ### Testing
+- Demo data: `node --env-file=.env.local scripts/seed-demo.mjs seed --me <email> [--producthunt]` adds 6 fake builders with products, builder likes and chats on that account, plus today's Product Hunt launches with `PRODUCT_HUNT_TOKEN`. It writes to the shared database, so run `... seed-demo.mjs reset` afterwards (deletes every auth user with `user_metadata.demo_seed`).
 - Don't run `pnpm install` while the dev server is running. Turbopack keeps the old module paths, and the page gets stuck in a full-reload loop. If that happens, Britt restarts the server with `rm -rf .next && pnpm dev`.
 - Britt usually has a dev server running against real Supabase. Don't kill it. `next dev` refuses to start a second server in the same folder.
 - To drive a browser, use `playwright-core` with the installed Chrome (`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`).
