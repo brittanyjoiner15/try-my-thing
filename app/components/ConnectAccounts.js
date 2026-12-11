@@ -57,7 +57,6 @@ function GitHubRow({ github, status, manage, canDisconnect }) {
       logo={<GitHubLogo />}
       name="GitHub"
       username={github?.username}
-      hint="Adds your name, photo, city, bio, and your top languages to your stack. Builders see the repos you pick on your card."
       action={
         !github && (
           <form action={connectGitHub} onSubmit={() => posthog.capture("github_connect_clicked")}>
@@ -103,7 +102,7 @@ function ProductHuntRow({ producthunt, status, returnTo, manage, hint }) {
       logo={<ProductHuntLogo />}
       name="Product Hunt"
       username={producthunt?.username}
-      hint={hint ?? "Adds your name and photo, and uses your headline for “What are you building”. Then add your launches as products."}
+      hint={hint}
       action={
         !producthunt && (
           <form action={connect} onSubmit={() => posthog.capture("producthunt_connect_clicked", { from: returnTo })}>
@@ -159,7 +158,7 @@ function Row({ logo, name, username, hint, action, children }) {
           {name}
           {username && <span className="ml-2 text-sm font-normal text-green-700">✓ @{username}</span>}
         </p>
-        <p className="text-sm text-muted">{hint}</p>
+        {hint && <p className="text-sm text-muted">{hint}</p>}
         {children}
       </div>
       {action && <div className="shrink-0">{action}</div>}
