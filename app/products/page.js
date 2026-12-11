@@ -70,7 +70,7 @@ export default async function ProductsPage({ searchParams }) {
           title={launch ? `Post ${launch.name}` : "Post a product"}
           intro={
             launch
-              ? "We filled this in from Product Hunt. Check the link, then add prompts and who should try it."
+              ? "We filled this in from Product Hunt. Swap the Product Hunt link for your real site, then add prompts and who should try it."
               : "This is the profile testers swipe on. Be specific about who should try it."
           }
           submitLabel="Post it"
