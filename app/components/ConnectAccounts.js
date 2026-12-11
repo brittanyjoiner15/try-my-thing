@@ -6,6 +6,7 @@
 import Link from "next/link";
 import posthog from "posthog-js";
 import SubmitButton from "@/app/components/SubmitButton";
+import ProductHuntInvites from "@/app/components/ProductHuntInvites";
 import {
   connectGitHub,
   disconnectGitHub,
@@ -32,6 +33,7 @@ export default function ConnectAccounts({
   producthunt,
   producthuntStatus,
   producthuntHint,
+  inviteUrl,
   manage = true,
   className = "mx-auto max-w-xl",
 }) {
@@ -44,7 +46,7 @@ export default function ConnectAccounts({
           <GitHubRow github={github} status={githubStatus} manage={manage} canDisconnect={canDisconnectGitHub} />
         )}
         {showProductHunt && (
-          <ProductHuntRow producthunt={producthunt} status={producthuntStatus} returnTo={returnTo} manage={manage} hint={producthuntHint} />
+          <ProductHuntRow producthunt={producthunt} status={producthuntStatus} returnTo={returnTo} manage={manage} hint={producthuntHint} inviteUrl={inviteUrl} />
         )}
       </ul>
     </section>
@@ -92,7 +94,7 @@ function GitHubRow({ github, status, manage, canDisconnect }) {
   );
 }
 
-function ProductHuntRow({ producthunt, status, returnTo, manage, hint }) {
+function ProductHuntRow({ producthunt, status, returnTo, manage, hint, inviteUrl }) {
   const connect = connectProductHunt.bind(null, returnTo);
   const launches = producthunt?.launches.length ?? 0;
   const onProducts = returnTo === "/products";
@@ -132,6 +134,9 @@ function ProductHuntRow({ producthunt, status, returnTo, manage, hint }) {
           <Note>After you save, you can add your {launches === 1 ? "launch" : `${launches} launches`} as products.</Note>
         )
       )}
+
+      {/* inviteUrl is their connect link, only passed on /profile. */}
+      {producthunt && manage && inviteUrl && <ProductHuntInvites producthunt={producthunt} inviteUrl={inviteUrl} />}
 
       {producthunt && manage && (
         <Links>
