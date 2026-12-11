@@ -12,6 +12,13 @@ import { PLATFORMS, PROMPTS, PROMPT_SLOTS, ANSWER_MAX, IMAGE_MAX_BYTES, IMAGE_TY
 import { ROLES, TOPICS, LOOKING_FOR, TOPICS_MAX, BUILDING_MAX } from "@/lib/profile-options";
 import { geocode } from "@/lib/geocode";
 import { fetchGitHubProfile } from "@/lib/github";
+import {
+  PRODUCTHUNT_STATE_COOKIE,
+  PRODUCTHUNT_RETURN_PATHS,
+  producthuntAuthorizeUrl,
+  producthuntConfigured,
+  isProductHuntImage,
+} from "@/lib/producthunt";
 import { captureServerError, captureServerEvent } from "@/lib/posthog-server";
 import { flushPostHogLogs, logPostHogAction } from "@/lib/posthog-logs";
 import { sendProductMatchEmails, sendBuilderMatchEmails, sendChatAcceptedEmail, sendNewMessageEmail, sendInPersonConnectEmail } from "@/lib/match-emails";
@@ -121,6 +128,34 @@ export async function disconnectGitHub() {
   redirect("/profile");
 }
 
+// "Connect Product Hunt" on /profile, /onboarding and /products. Our own OAuth flow (Product Hunt isn't a
+// Supabase provider), so it doesn't add a way to sign in, it only reads their profile and launches.
+// returnTo is bound by the page, so they land back where they clicked.
+export async function connectProductHunt(returnTo) {
+  const user = await getUser(); // not requireProfile: onboarding offers this before the first save
+  if (!user) redirect("/login");
+  const back = PRODUCTHUNT_RETURN_PATHS.includes(returnTo) ? returnTo : "/profile";
+  if (!producthuntConfigured()) redirect(`${back}?producthunt=error`);
+  const origin = (await headers()).get("origin");
+  const state = crypto.randomUUID();
+  (await cookies()).set(PRODUCTHUNT_STATE_COOKIE, `${state}:${back}`, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: origin?.startsWith("https"),
+    maxAge: 600,
+  });
+  redirect(producthuntAuthorizeUrl(origin, state));
+}
+
+// Removes their Product Hunt data. Products they already imported stay as they are.
+export async function disconnectProductHunt(returnTo) {
+  const { user } = await requireProfile();
+  await data.deleteProductHuntProfile(user.id);
+  const back = PRODUCTHUNT_RETURN_PATHS.includes(returnTo) ? returnTo : "/profile";
+  revalidatePath(back);
+  redirect(back);
+}
+
 // "Turn on notifications" on /profile (PushToggle). Saves this device's push subscription. Issue #48.
 export async function enablePush(subscription) {
   const user = await getUser();
@@ -164,7 +199,11 @@ export async function saveProfile(formData) {
   const user = await getUser();
   if (!user) redirect("/login");
 
-  const [existing, github] = await Promise.all([data.getProfile(user.id), data.getGitHubProfile(user.id)]);
+  const [existing, github, producthunt] = await Promise.all([
+    data.getProfile(user.id),
+    data.getGitHubProfile(user.id),
+    data.getProductHuntProfile(user.id),
+  ]);
   const locationInput = field(formData, "location");
   // Only geocode when the location changed, so re-saving the profile doesn't hit the API.
   let place = { location: null, lat: null, lng: null };
@@ -178,6 +217,7 @@ export async function saveProfile(formData) {
   // Same public bucket as product images, under avatars/ so the two never collide.
   const avatarUrl = await uploadPicked(formData, "avatar", `avatars/${user.id}`);
   const githubAvatar = formData.get("use_github_avatar") ? github?.avatar_url : null;
+  const producthuntAvatar = formData.get("use_producthunt_avatar") ? producthunt?.avatar_url : null;
   const profileRole = ROLES.includes(role) ? role : "other";
   await data.saveProfile({
     id: user.id,
@@ -195,9 +235,10 @@ export async function saveProfile(formData) {
     ...place,
     github_url: profileUrl(field(formData, "github_url"), "github.com"),
     linkedin_url: profileUrl(field(formData, "linkedin_url"), "linkedin.com"),
-    // A new upload wins. Then their GitHub photo if they picked it, then the current photo.
-    // No photo at all: GitHub's fills the gap, same as the other prefilled fields.
-    avatar_url: avatarUrl ?? githubAvatar ?? existing?.avatar_url ?? github?.avatar_url ?? null,
+    // A new upload wins. Then their GitHub or Product Hunt photo if they picked it, then the current photo.
+    // No photo at all: GitHub's (then Product Hunt's) fills the gap, same as the other prefilled fields.
+    avatar_url:
+      avatarUrl ?? githubAvatar ?? producthuntAvatar ?? existing?.avatar_url ?? github?.avatar_url ?? producthunt?.avatar_url ?? null,
     // The repo picker only renders when GitHub is connected. Otherwise keep what they picked before.
     featured_repos: github ? pickedRepos(formData, github) : (existing?.featured_repos ?? null),
   });
@@ -225,7 +266,7 @@ export async function saveProfile(formData) {
     building: field(formData, "building") || null,
     location: place.location,
   };
-  after(() => trackSignup(user.id, { connectCode, claimCode, role: profileRole, hasGitHub: Boolean(github), email: user.email, ...profileFields }));
+  after(() => trackSignup(user.id, { connectCode, claimCode, role: profileRole, hasGitHub: Boolean(github), hasProductHunt: Boolean(producthunt), email: user.email, ...profileFields }));
   if (connectCode) redirect(`/c/${connectCode}`);
   if (claimCode) redirect(`/claim/${claimCode}`);
   redirect("/welcome"); // first save: show the short how-it-works screen once
@@ -235,7 +276,7 @@ export async function saveProfile(formData) {
 // The cookies last a day, so someone who signs up later than that counts as "direct".
 // Connect wins over claim, same as the redirect above. The "Invite someone" button shares the
 // plain homepage, so those signups are "direct" too (TODO: add a ?ref= if we want to count them).
-async function trackSignup(userId, { connectCode, claimCode, role, hasGitHub, email, ...profileFields }) {
+async function trackSignup(userId, { connectCode, claimCode, role, hasGitHub, hasProductHunt, email, ...profileFields }) {
   let attribution = { signup_source: "direct" };
   if (connectCode) {
     const referrer = await data.getProfileByConnectCode(connectCode);
@@ -248,6 +289,7 @@ async function trackSignup(userId, { connectCode, claimCode, role, hasGitHub, em
     ...attribution,
     role,
     has_github: hasGitHub,
+    has_producthunt: hasProductHunt,
     ...profileFields, // name, stack, building, location: for the signup alert email
     $set: { email, name: profileFields.name },
     $set_once: attribution, // person properties, so any later event can be broken down by how they joined
@@ -296,14 +338,45 @@ async function uploadPicked(formData, kind, folder) {
   return data.uploadImage(`${folder}/${kind}-${Date.now()}.${ext}`, file);
 }
 
-// Uploads the logo/screenshot files that were picked.
-async function productImages(formData, productId) {
+// Uploads the logo/screenshot files that were picked. importedLogo (a Product Hunt thumbnail) is copied
+// into our bucket when no logo file was picked, so we never hotlink Product Hunt's images.
+async function productImages(formData, productId, importedLogo = null) {
   const urls = {};
   for (const kind of ["logo", "screenshot"]) {
     const url = await uploadPicked(formData, kind, productId);
     if (url) urls[`${kind}_url`] = url;
   }
+  if (!urls.logo_url && importedLogo) {
+    const url = await copyProductHuntImage(importedLogo, `${productId}/logo-${Date.now()}`);
+    if (url) urls.logo_url = url;
+  }
   return urls;
+}
+
+// Downloads a Product Hunt image and stores it in our bucket. Returns null on any failure, so the product
+// still saves, just without a logo (they can add one on Edit).
+async function copyProductHuntImage(src, pathNoExt) {
+  if (!isProductHuntImage(src)) return null;
+  try {
+    const res = await fetch(src, { signal: AbortSignal.timeout(5000) });
+    const type = res.headers.get("content-type")?.split(";")[0];
+    if (!res.ok || !IMAGE_TYPES.includes(type)) return null;
+    const blob = await res.blob();
+    if (blob.size > IMAGE_MAX_BYTES) return null;
+    return await data.uploadImage(`${pathNoExt}.${type.split("/")[1]}`, new File([blob], "logo", { type }));
+  } catch (e) {
+    await captureServerError(e, { area: "producthunt_logo" });
+    return null;
+  }
+}
+
+// The launch a "Post a product" form was prefilled from, looked up in their own stored Product Hunt data
+// (never trusted from the form), so the slug and logo can only come from launches they made.
+async function importedLaunch(userId, formData) {
+  const slug = field(formData, "producthunt_slug");
+  if (!slug) return null;
+  const producthunt = await data.getProductHuntProfile(userId);
+  return producthunt?.launches.find((l) => l.slug === slug) ?? null;
 }
 
 // What the "New product" workflow in PostHog puts in the email to Britt.
@@ -323,13 +396,15 @@ export async function createProduct(formData) {
   const { user, profile } = await requireProfile();
   const id = crypto.randomUUID(); // made here so images can be stored under the product's id
   const fields = productFields(formData);
+  const launch = await importedLaunch(user.id, formData);
   await data.createProduct({
     id,
     owner_id: user.id,
     ...fields,
-    ...(await productImages(formData, id)),
+    producthunt_slug: launch?.slug ?? null,
+    ...(await productImages(formData, id, launch?.thumbnail_url)),
   });
-  const props = await productPostedProps({ id, ...fields }, profile, "posted");
+  const props = { ...(await productPostedProps({ id, ...fields }, profile, "posted")), imported_from: launch ? "producthunt" : null };
   after(() => captureServerEvent(user.id, "product_posted", props));
   logPostHogAction("product created", { event: "product_created" });
   await flushPostHogLogs();

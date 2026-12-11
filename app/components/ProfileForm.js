@@ -2,6 +2,7 @@
 
 // Onboarding and /profile share this form. Pass `profile` to prefill it.
 // Pass `github` (a github_profiles row) to fill empty fields from GitHub and suggest it for the rest.
+// `producthunt` (a producthunt_profiles row) does the same for name, photo and "what are you building", after GitHub.
 import { useState } from "react";
 import posthog from "posthog-js";
 import { saveProfile } from "@/app/actions";
@@ -9,12 +10,15 @@ import ImageInput from "./ImageInput";
 import { ROLES, TOPICS, LOOKING_FOR, TOPICS_MAX, BUILDING_MAX } from "@/lib/profile-options";
 import SubmitButton from "@/app/components/SubmitButton";
 
-export default function ProfileForm({ profile, github, title, intro, submitLabel }) {
+export default function ProfileForm({ profile, github, producthunt, title, intro, submitLabel }) {
   const gh = githubValues(github);
-  // Their own answer wins. GitHub only fills what's empty.
-  const initial = (key) => profile?.[key] || gh[key] || "";
+  const ph = producthuntValues(producthunt);
+  // Their own answer wins. GitHub, then Product Hunt, only fill what's empty.
+  const initial = (key) => profile?.[key] || gh[key] || ph[key] || "";
   // A suggestion shows only when GitHub says something different from what they already wrote.
   const differs = (key) => gh[key] && profile?.[key] && gh[key] !== profile[key];
+  // Product Hunt suggests against what's in the field (which may be GitHub's), and never repeats GitHub's suggestion.
+  const phDiffers = (key) => ph[key] && initial(key) && ph[key] !== initial(key) && ph[key] !== gh[key];
   const newLanguages = missingFrom(profile?.stack, github?.languages);
   // Saved locations are geocoded ("Austin, United States") and GitHub's are free text ("Austin, TX"),
   // so compare only the city part or the suggestion would never go away.
@@ -36,6 +40,7 @@ export default function ProfileForm({ profile, github, title, intro, submitLabel
         <label className="label" htmlFor="name">Name</label>
         <input id="name" name="name" required className="input" defaultValue={initial("name")} />
         {differs("name") && <Suggest field="name" value={gh.name} />}
+        {phDiffers("name") && <Suggest field="name" value={ph.name} label="Product Hunt" source="producthunt" />}
       </div>
 
       <ImageInput
@@ -44,7 +49,7 @@ export default function ProfileForm({ profile, github, title, intro, submitLabel
         shape="round"
         hint="Shown on your builder card."
         size="At least 200×200px"
-        currentUrl={profile?.avatar_url || gh.avatar_url}
+        currentUrl={profile?.avatar_url || gh.avatar_url || ph.avatar_url}
       />
       {profile?.avatar_url && differs("avatar_url") && (
         <label className="-mt-3 flex cursor-pointer items-center gap-3 rounded-xl border border-border p-2 text-sm">
@@ -52,6 +57,18 @@ export default function ProfileForm({ profile, github, title, intro, submitLabel
           {/* eslint-disable-next-line @next/next/no-img-element -- GitHub avatar URL */}
           <img src={gh.avatar_url} alt="" className="h-10 w-10 rounded-full border border-border" />
           Use my GitHub photo instead
+        </label>
+      )}
+      {(profile?.avatar_url || gh.avatar_url) && ph.avatar_url && ph.avatar_url !== (profile?.avatar_url || gh.avatar_url) && (
+        <label className="-mt-3 flex cursor-pointer items-center gap-3 rounded-xl border border-border p-2 text-sm">
+          <input
+            type="checkbox"
+            name="use_producthunt_avatar"
+            onChange={(e) => e.target.checked && posthog.capture("producthunt_suggestion_used", { field: "avatar" })}
+          />
+          {/* eslint-disable-next-line @next/next/no-img-element -- Product Hunt avatar URL */}
+          <img src={ph.avatar_url} alt="" className="h-10 w-10 rounded-full border border-border" />
+          Use my Product Hunt photo instead
         </label>
       )}
 
@@ -90,6 +107,7 @@ export default function ProfileForm({ profile, github, title, intro, submitLabel
           <label className="label" htmlFor="building">What are you building, or what problem are you working on?</label>
           <textarea id="building" name="building" rows={2} maxLength={BUILDING_MAX} className="input" defaultValue={initial("building")} />
           {differs("building") && <Suggest field="building" value={gh.building} label="Your GitHub bio" />}
+          {phDiffers("building") && <Suggest field="building" value={ph.building} label="Your Product Hunt headline" source="producthunt" />}
         </div>
 
         <Chips name="topics" legend="Problem spaces" options={TOPICS} selected={profile?.topics} hint={`Pick up to ${TOPICS_MAX}.`} />
@@ -160,6 +178,16 @@ function githubValues(github) {
   };
 }
 
+// producthunt_profiles row → the same keys as the profile form fields.
+function producthuntValues(producthunt) {
+  if (!producthunt) return {};
+  return {
+    name: producthunt.name || producthunt.username,
+    avatar_url: producthunt.avatar_url,
+    building: producthunt.headline?.slice(0, BUILDING_MAX),
+  };
+}
+
 // GitHub languages that aren't in their stack yet (case-insensitive).
 function missingFrom(stack, languages = []) {
   const have = new Set((stack ?? "").split(/[,/]/).map((s) => s.trim().toLowerCase()));
@@ -167,7 +195,7 @@ function missingFrom(stack, languages = []) {
 }
 
 // "GitHub: Austin, TX · Use this" under a field. Writes into the (uncontrolled) input, so nothing saves until Save.
-function Suggest({ field, value, label = "GitHub", append = false }) {
+function Suggest({ field, value, label = "GitHub", append = false, source = "github" }) {
   return (
     <p className="hint flex flex-wrap items-baseline gap-x-2">
       <span className="min-w-0">
@@ -180,7 +208,7 @@ function Suggest({ field, value, label = "GitHub", append = false }) {
           const input = document.getElementById(field);
           input.value = append && input.value.trim() ? `${input.value.trim()}, ${value}` : value;
           e.currentTarget.parentElement.hidden = true;
-          posthog.capture("github_suggestion_used", { field });
+          posthog.capture(`${source}_suggestion_used`, { field });
         }}
       >
         {append ? "Add" : "Use this"}

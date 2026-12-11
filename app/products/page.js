@@ -1,14 +1,21 @@
 import Link from "next/link";
 import { requireProfile } from "@/lib/session";
-import { getMyProducts } from "@/lib/data";
+import { getMyProducts, getProductHuntProfile } from "@/lib/data";
 import { createProduct, toggleMyProduct } from "@/app/actions";
 import ProductForm from "@/app/components/ProductForm";
 import { Logo } from "@/app/components/ProductProfile";
 import SubmitButton from "@/app/components/SubmitButton";
+import ProductHuntConnect from "@/app/components/ProductHuntConnect";
+import ProductHuntLaunches from "@/app/components/ProductHuntLaunches";
+import { producthuntConfigured } from "@/lib/producthunt";
 
-export default async function ProductsPage() {
+export default async function ProductsPage({ searchParams }) {
   const { user } = await requireProfile();
-  const products = await getMyProducts(user.id);
+  const { import: importSlug, producthunt: producthuntStatus } = await searchParams;
+  const [products, producthunt] = await Promise.all([getMyProducts(user.id), getProductHuntProfile(user.id)]);
+  // ?import=<slug> prefills the form below from one of their own launches.
+  const launch = producthunt?.launches.find((l) => l.slug === importSlug) ?? null;
+  const imported = new Set(products?.map((p) => p.producthunt_slug).filter(Boolean));
 
   return (
     <div className="space-y-8">
@@ -43,12 +50,32 @@ export default async function ProductsPage() {
         </section>
       )}
 
-      <ProductForm
-        action={createProduct}
-        title="Post a product"
-        intro="This is the profile testers swipe on. Be specific about who should try it."
-        submitLabel="Post it"
-      />
+      {producthuntConfigured() &&
+        (producthunt ? (
+          <ProductHuntLaunches producthunt={producthunt} imported={[...imported]} selected={launch?.slug} status={producthuntStatus} />
+        ) : (
+          <ProductHuntConnect
+            status={producthuntStatus}
+            returnTo="/products"
+            intro="Connect Product Hunt and pick a launch. We fill in the name, link, tagline and logo, and you add the rest."
+          />
+        ))}
+
+      {/* key: a new launch picked means fresh defaultValues, so remount the form. The id is the import links' scroll target. */}
+      <div id="post-product" className="scroll-mt-4">
+        <ProductForm
+          key={launch?.slug ?? "new"}
+          action={createProduct}
+          launch={launch}
+          title={launch ? `Post ${launch.name}` : "Post a product"}
+          intro={
+            launch
+              ? "We filled this in from Product Hunt. Check the link, then add prompts and who should try it."
+              : "This is the profile testers swipe on. Be specific about who should try it."
+          }
+          submitLabel="Post it"
+        />
+      </div>
     </div>
   );
 }
