@@ -22,7 +22,7 @@ import {
 import { captureServerError, captureServerEvent } from "@/lib/posthog-server";
 import { flushPostHogLogs, logPostHogAction } from "@/lib/posthog-logs";
 import { sendProductMatchEmails, sendBuilderMatchEmails, sendChatAcceptedEmail, sendNewMessageEmail, sendInPersonConnectEmail } from "@/lib/match-emails";
-import { CONNECT_COOKIE, CONNECT_CODE, newConnectCode } from "@/lib/connect";
+import { CONNECT_COOKIE, CONNECT_CODE, REF_COOKIE, REFS, newConnectCode } from "@/lib/connect";
 import { CLAIM_COOKIE, CLAIM_CODE, newClaimCode } from "@/lib/claim";
 import { signInReturnTo } from "@/lib/return-to";
 
@@ -258,6 +258,7 @@ export async function saveProfile(formData) {
   const cookieStore = await cookies();
   const connectCode = [cookieStore.get(CONNECT_COOKIE)?.value].find((c) => c && CONNECT_CODE.test(c));
   const claimCode = [cookieStore.get(CLAIM_COOKIE)?.value].find((c) => c && CLAIM_CODE.test(c));
+  const ref = [cookieStore.get(REF_COOKIE)?.value].find((r) => REFS.includes(r)) ?? null;
   // First save = signup. Tag where they came from, after the response so the redirect doesn't wait.
   // The "New signup" workflow in PostHog emails Britt on this event, using the profile fields below.
   const profileFields = {
@@ -266,7 +267,7 @@ export async function saveProfile(formData) {
     building: field(formData, "building") || null,
     location: place.location,
   };
-  after(() => trackSignup(user.id, { connectCode, claimCode, role: profileRole, hasGitHub: Boolean(github), hasProductHunt: Boolean(producthunt), email: user.email, ...profileFields }));
+  after(() => trackSignup(user.id, { connectCode, claimCode, ref, role: profileRole, hasGitHub: Boolean(github), hasProductHunt: Boolean(producthunt), email: user.email, ...profileFields }));
   if (connectCode) redirect(`/c/${connectCode}`);
   if (claimCode) redirect(`/claim/${claimCode}`);
   redirect("/welcome"); // first save: show the short how-it-works screen once
@@ -276,11 +277,12 @@ export async function saveProfile(formData) {
 // The cookies last a day, so someone who signs up later than that counts as "direct".
 // Connect wins over claim, same as the redirect above. The "Invite someone" button shares the
 // plain homepage, so those signups are "direct" too (TODO: add a ?ref= if we want to count them).
-async function trackSignup(userId, { connectCode, claimCode, role, hasGitHub, hasProductHunt, email, ...profileFields }) {
+async function trackSignup(userId, { connectCode, claimCode, ref, role, hasGitHub, hasProductHunt, email, ...profileFields }) {
   let attribution = { signup_source: "direct" };
   if (connectCode) {
     const referrer = await data.getProfileByConnectCode(connectCode);
-    attribution = { signup_source: "connect_link", referrer_id: referrer?.id ?? null, referrer_name: referrer?.name ?? null };
+    // signup_ref: where they shared the link, e.g. "producthunt" from the Product Hunt invite kit on /profile.
+    attribution = { signup_source: "connect_link", referrer_id: referrer?.id ?? null, referrer_name: referrer?.name ?? null, signup_ref: ref };
   } else if (claimCode) {
     const product = await data.getProductByClaimCode(claimCode);
     attribution = { signup_source: "claim_link", product_id: product?.id ?? null, product_name: product?.name ?? null };
@@ -532,16 +534,20 @@ export async function swipeBuilder(builderId, direction) {
 
 // Not signed up yet: remember the link for a day, then send them through login and onboarding.
 // /auth/callback and saveProfile send them back to /c/<code> afterwards.
-export async function startConnect(code) {
+export async function startConnect(code, ref) {
   if (!CONNECT_CODE.test(code)) redirect("/login");
-  (await cookies()).set(CONNECT_COOKIE, code, { maxAge: 60 * 60 * 24, httpOnly: true, sameSite: "lax", path: "/" });
+  const cookieStore = await cookies();
+  cookieStore.set(CONNECT_COOKIE, code, { maxAge: 60 * 60 * 24, httpOnly: true, sameSite: "lax", path: "/" });
+  if (REFS.includes(ref)) cookieStore.set(REF_COOKIE, ref, { maxAge: 60 * 60 * 24, httpOnly: true, sameSite: "lax", path: "/" });
   redirect((await getUser()) ? "/onboarding" : "/login");
 }
 
 // Tapping Connect on someone's /c/<code> page. Returns { error }, or redirects into the new chat.
 export async function connectInPerson(code) {
   const { user, profile } = await requireProfile();
-  (await cookies()).delete(CONNECT_COOKIE);
+  const cookieStore = await cookies();
+  cookieStore.delete(CONNECT_COOKIE);
+  cookieStore.delete(REF_COOKIE); // signup already read it
   const other = CONNECT_CODE.test(code) ? await data.getProfileByConnectCode(code) : null;
   if (!other) return { error: "This link doesn't work anymore. Ask them to show you their QR code again." };
   if (other.id === user.id) return { error: "That's your own link. Show it to someone else to connect." };

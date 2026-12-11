@@ -34,6 +34,7 @@ export default async function ProfilePage({ searchParams }) {
         showProductHunt={producthuntConfigured()}
         producthunt={producthunt}
         producthuntStatus={producthuntStatus}
+        inviteUrl={`${connectUrl}?ref=producthunt`}
       />
       <ProfileForm profile={profile} github={github} producthunt={producthunt} title="Your profile" intro="Testers and builders see this when you match." submitLabel="Save" />
       {/* Only the owner sees this page, so showing their own email keeps the privacy model. ph-no-capture keeps it out of replays. */}

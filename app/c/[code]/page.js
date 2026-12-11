@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getUser } from "@/lib/session";
 import { getProfile, getProfileByConnectCode } from "@/lib/data";
-import { CONNECT_CODE } from "@/lib/connect";
+import { CONNECT_CODE, REFS } from "@/lib/connect";
 import { startConnect } from "@/app/actions";
 import Avatar from "@/app/components/Avatar";
 import ConnectButton from "./ConnectButton";
@@ -13,8 +13,11 @@ export const metadata = { title: "Connect on try my thing" };
 // Someone's in-person link, opened from their QR code. Nothing happens until the visitor taps
 // Connect, so a link preview in Slack or iMessage can't match anyone by accident.
 // Open to signed-out visitors: they need to see who they're connecting with before signing up.
-export default async function ConnectPage({ params }) {
+export default async function ConnectPage({ params, searchParams }) {
   const { code } = await params;
+  // ?ref=producthunt on links from the Product Hunt invite kit (/profile). Unknown values are dropped.
+  const { ref: rawRef } = await searchParams;
+  const ref = REFS.includes(rawRef) ? rawRef : null;
   const owner = CONNECT_CODE.test(code) ? await getProfileByConnectCode(code) : null;
   if (!owner) {
     return (
@@ -30,7 +33,7 @@ export default async function ConnectPage({ params }) {
 
   return (
     <div className="mx-auto max-w-md space-y-4 pt-8">
-      {me?.id !== owner.id && <TrackConnectView ownerId={owner.id} signedIn={Boolean(user)} />}
+      {me?.id !== owner.id && <TrackConnectView ownerId={owner.id} signedIn={Boolean(user)} source={ref} />}
       {/* Only what a card shows. The owner record includes their email. */}
       <div className="panel flex flex-col items-center text-center">
         <Avatar name={owner.name} url={owner.avatar_url} size="h-24 w-24 text-4xl" />
@@ -52,7 +55,7 @@ export default async function ConnectPage({ params }) {
       ) : me ? (
         <ConnectButton code={code} firstName={owner.name.split(" ")[0]} />
       ) : (
-        <form action={startConnect.bind(null, code)} className="space-y-2 text-center">
+        <form action={startConnect.bind(null, code, ref)} className="space-y-2 text-center">
           <SubmitButton className="btn-primary w-full">{user ? "Finish your profile to connect" : "Sign up to connect"}</SubmitButton>
           <p className="hint">Takes about a minute. You&apos;ll come right back here.</p>
         </form>
