@@ -85,7 +85,7 @@ function coMakersOf(launches) {
   for (const l of launches) {
     for (const m of l.makers ?? []) {
       const entry = byUsername.get(m.username) ?? { ...m, products: [] };
-      entry.products.push(l.name);
+      if (!entry.products.includes(l.name)) entry.products.push(l.name); // relaunches share a name
       byUsername.set(m.username, entry);
     }
   }
