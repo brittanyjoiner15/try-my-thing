@@ -5,7 +5,7 @@ import { createProduct, toggleMyProduct } from "@/app/actions";
 import ProductForm from "@/app/components/ProductForm";
 import { Logo } from "@/app/components/ProductProfile";
 import SubmitButton from "@/app/components/SubmitButton";
-import ProductHuntConnect from "@/app/components/ProductHuntConnect";
+import ConnectAccounts from "@/app/components/ConnectAccounts";
 import ProductHuntLaunches from "@/app/components/ProductHuntLaunches";
 import { producthuntConfigured } from "@/lib/producthunt";
 
@@ -54,10 +54,14 @@ export default async function ProductsPage({ searchParams }) {
         (producthunt ? (
           <ProductHuntLaunches producthunt={producthunt} imported={[...imported]} selected={launch?.slug} status={producthuntStatus} />
         ) : (
-          <ProductHuntConnect
-            status={producthuntStatus}
+          <ConnectAccounts
+            title="Launched on Product Hunt?"
+            className=""
+            intro="Import a launch instead of typing it all out."
             returnTo="/products"
-            intro="Connect Product Hunt and pick a launch. We fill in the name, link, tagline and logo, and you add the rest."
+            showGitHub={false}
+            producthuntStatus={producthuntStatus}
+            producthuntHint="Connect, then pick a launch. We fill in the name, link, tagline and logo, and you add the rest."
           />
         ))}
 

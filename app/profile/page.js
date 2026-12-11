@@ -4,8 +4,7 @@ import { requireProfile } from "@/lib/session";
 import { signOut } from "@/app/actions";
 import { getGitHubProfile, getProductHuntProfile } from "@/lib/data";
 import ProfileForm from "@/app/components/ProfileForm";
-import GitHubConnect from "@/app/components/GitHubConnect";
-import ProductHuntConnect from "@/app/components/ProductHuntConnect";
+import ConnectAccounts from "@/app/components/ConnectAccounts";
 import { producthuntConfigured } from "@/lib/producthunt";
 import ConnectQR from "@/app/components/ConnectQR";
 import PushToggle from "@/app/components/PushToggle";
@@ -27,8 +26,15 @@ export default async function ProfilePage({ searchParams }) {
       {saved && <p className="mx-auto max-w-xl rounded-lg bg-green-100 px-4 py-3 text-sm text-green-800">Profile saved.</p>}
       <PushToggle />
       <ConnectQR url={connectUrl} qrSvg={qrSvg} />
-      <GitHubConnect github={github} status={githubStatus} canDisconnect={canDisconnect} />
-      {producthuntConfigured() && <ProductHuntConnect producthunt={producthunt} status={producthuntStatus} returnTo="/profile" />}
+      <ConnectAccounts
+        returnTo="/profile"
+        github={github}
+        githubStatus={githubStatus}
+        canDisconnectGitHub={canDisconnect}
+        showProductHunt={producthuntConfigured()}
+        producthunt={producthunt}
+        producthuntStatus={producthuntStatus}
+      />
       <ProfileForm profile={profile} github={github} producthunt={producthunt} title="Your profile" intro="Testers and builders see this when you match." submitLabel="Save" />
       {/* Only the owner sees this page, so showing their own email keeps the privacy model. ph-no-capture keeps it out of replays. */}
       {user.email && (

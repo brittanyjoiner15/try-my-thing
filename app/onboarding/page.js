@@ -2,8 +2,7 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/session";
 import { getProfile, getGitHubProfile, getProductHuntProfile } from "@/lib/data";
 import ProfileForm from "@/app/components/ProfileForm";
-import GitHubConnect from "@/app/components/GitHubConnect";
-import ProductHuntConnect from "@/app/components/ProductHuntConnect";
+import ConnectAccounts from "@/app/components/ConnectAccounts";
 import { producthuntConfigured } from "@/lib/producthunt";
 
 export default async function OnboardingPage({ searchParams }) {
@@ -15,12 +14,15 @@ export default async function OnboardingPage({ searchParams }) {
 
   return (
     <div className="space-y-4">
-      {/* Signed up with GitHub: the form is already filled in, so the connect panel would just be noise. */}
-      {!github && <GitHubConnect />}
-      {/* No profile yet, so there's nothing to disconnect from: they can just not save what it filled in. */}
-      {producthuntConfigured() && (
-        <ProductHuntConnect producthunt={producthunt} status={producthuntStatus} returnTo="/onboarding" canDisconnect={false} />
-      )}
+      {/* manage off: Refresh/Disconnect need a saved profile. They can just not save what got filled in. */}
+      <ConnectAccounts
+        returnTo="/onboarding"
+        github={github}
+        showProductHunt={producthuntConfigured()}
+        producthunt={producthunt}
+        producthuntStatus={producthuntStatus}
+        manage={false}
+      />
       <ProfileForm
         github={github}
         producthunt={producthunt}
