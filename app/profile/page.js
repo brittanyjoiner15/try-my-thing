@@ -2,17 +2,19 @@ import { headers } from "next/headers";
 import QRCode from "qrcode";
 import { requireProfile } from "@/lib/session";
 import { signOut } from "@/app/actions";
-import { getGitHubProfile } from "@/lib/data";
+import { getGitHubProfile, getProductHuntProfile } from "@/lib/data";
 import ProfileForm from "@/app/components/ProfileForm";
 import GitHubConnect from "@/app/components/GitHubConnect";
+import ProductHuntConnect from "@/app/components/ProductHuntConnect";
+import { producthuntConfigured } from "@/lib/producthunt";
 import ConnectQR from "@/app/components/ConnectQR";
 import PushToggle from "@/app/components/PushToggle";
 import { ensureConnectCode } from "@/lib/connect";
 
 export default async function ProfilePage({ searchParams }) {
   const { user, profile } = await requireProfile();
-  const { saved, github: githubStatus } = await searchParams;
-  const github = await getGitHubProfile(user.id);
+  const { saved, github: githubStatus, producthunt: producthuntStatus } = await searchParams;
+  const [github, producthunt] = await Promise.all([getGitHubProfile(user.id), getProductHuntProfile(user.id)]);
   // The page's own host, so the QR works on localhost, Netlify previews and the real domain.
   const h = await headers();
   const connectUrl = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}/c/${await ensureConnectCode(profile)}`;
@@ -26,7 +28,8 @@ export default async function ProfilePage({ searchParams }) {
       <PushToggle />
       <ConnectQR url={connectUrl} qrSvg={qrSvg} />
       <GitHubConnect github={github} status={githubStatus} canDisconnect={canDisconnect} />
-      <ProfileForm profile={profile} github={github} title="Your profile" intro="Testers and builders see this when you match." submitLabel="Save" />
+      {producthuntConfigured() && <ProductHuntConnect producthunt={producthunt} status={producthuntStatus} returnTo="/profile" />}
+      <ProfileForm profile={profile} github={github} producthunt={producthunt} title="Your profile" intro="Testers and builders see this when you match." submitLabel="Save" />
       {/* Only the owner sees this page, so showing their own email keeps the privacy model. ph-no-capture keeps it out of replays. */}
       {user.email && (
         <p className="mx-auto max-w-xl text-center text-sm text-muted">
